@@ -97,12 +97,26 @@ describe('saved link repository', () => {
     const result = await repository.add({
       url: 'HTTPS://Example.com',
       title: '   ',
-      tags: [' Rust ', 'rust', '', 'Web', 'Σ', 'ς'],
+      tags: [' Rust ', 'rust', '', 'Web'],
     });
 
-    const expected = link(1, { url: 'https://example.com/', tags: ['Rust', 'Web', 'Σ'] });
+    const expected = link(1, { url: 'https://example.com/', tags: ['Rust', 'Web'] });
     expect(result).toEqual({ ok: true, link: expected });
     expect(await repository.list()).toEqual([expected]);
+  });
+
+  it('treats tag names that differ only in letter case as one tag, in any script', async () => {
+    const repository = await open();
+
+    const result = await repository.add({
+      url: 'https://example.com/',
+      tags: ['Σ', 'ς', 'σ', 'ẞ', 'ß', 'Café', 'CAFE\u0301', 'kir', 'kır', 'KIR'],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      link: link(1, { url: 'https://example.com/', tags: ['Σ', 'ẞ', 'Café', 'kir', 'kır'] }),
+    });
   });
 
   it('refuses an invalid URL and saves nothing', async () => {

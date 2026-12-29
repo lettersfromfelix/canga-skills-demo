@@ -26,9 +26,16 @@ export function normalizeTitle(title: string | null | undefined): string | null 
   return trimmed === '' ? null : trimmed;
 }
 
-/** The key under which two tag names count as the same tag: trimmed and case-folded, so `Σ`, `σ` and `ς` match. */
+/** Case-folds one character: `ς` and `ſ` match `σ` and `s`, `ẞ` matches `ß`, and dotless `ı` stays apart from `i`. */
+function foldCase(char: string): string {
+  const lower = char.toLowerCase();
+  const upper = lower.toUpperCase();
+  return lower === 'ı' || Array.from(upper).length !== 1 ? lower : upper.toLowerCase();
+}
+
+/** The key under which two tag names count as the same tag: trimmed, in Unicode NFC form, and case-folded. */
 export function tagKey(name: string): string {
-  return name.trim().toUpperCase().toLowerCase();
+  return Array.from(name.trim().normalize('NFC'), foldCase).join('');
 }
 
 /** Trims tag names, drops empty ones, and keeps the first spelling of names that differ only in letter case. */
