@@ -26,9 +26,9 @@ export function normalizeTitle(title: string | null | undefined): string | null 
   return trimmed === '' ? null : trimmed;
 }
 
-/** The key under which two tag names count as the same tag. */
+/** The key under which two tag names count as the same tag: trimmed and case-folded, so `Σ`, `σ` and `ς` match. */
 export function tagKey(name: string): string {
-  return name.trim().toLowerCase();
+  return name.trim().toUpperCase().toLowerCase();
 }
 
 /** Trims tag names, drops empty ones, and keeps the first spelling of names that differ only in letter case. */
@@ -47,7 +47,8 @@ export function normalizeTags(tags: readonly string[]): string[] {
 }
 
 function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+  // Array.from turns the holes of a sparse array into `undefined`, which `every` alone would skip.
+  return Array.isArray(value) && Array.from(value).every((item) => typeof item === 'string');
 }
 
 /**

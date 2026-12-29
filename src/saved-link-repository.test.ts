@@ -97,10 +97,10 @@ describe('saved link repository', () => {
     const result = await repository.add({
       url: 'HTTPS://Example.com',
       title: '   ',
-      tags: [' Rust ', 'rust', '', 'Web'],
+      tags: [' Rust ', 'rust', '', 'Web', 'Σ', 'ς'],
     });
 
-    const expected = link(1, { url: 'https://example.com/', tags: ['Rust', 'Web'] });
+    const expected = link(1, { url: 'https://example.com/', tags: ['Rust', 'Web', 'Σ'] });
     expect(result).toEqual({ ok: true, link: expected });
     expect(await repository.list()).toEqual([expected]);
   });
@@ -261,6 +261,7 @@ describe('saved link repository', () => {
       { ...link(4), url: 'HTTPS://example.com/4' },
       { ...link(5), createdAt: 1.5 },
       { ...link(6), tags: ['a', 1] },
+      { ...link(7), tags: new Array<string>(1) },
     );
 
     expect(await repository.list()).toEqual([link(1)]);
@@ -306,6 +307,22 @@ describe('saved link repository', () => {
       name: 'ConstraintError',
     });
     expect(await repository.list()).toEqual([link(1)]);
+  });
+
+  it('rejects a write whose transaction aborts after the write itself succeeded, and saves nothing', async () => {
+    const repository = await open();
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      const req = this.put(value, key);
+      req.addEventListener('success', () => this.transaction.abort());
+      return req;
+    });
+
+    await expect(repository.add({ url: 'https://example.com/1' })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await repository.list()).toEqual([]);
   });
 
   it('closes itself when a newer version opens the database, then rejects further use', async () => {
