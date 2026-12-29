@@ -1,0 +1,80 @@
+import { normalizeHttpUrl } from './url';
+
+/**
+ * A link the person saved to read later.
+ *
+ * - `url` is an absolute http(s) URL in the form `normalizeHttpUrl` returns; two links with the same normalized URL
+ *   are the same link, so only one is kept.
+ * - `title` is optional; a blank title is stored as `null`.
+ * - `createdAt` is when the link was saved, in whole milliseconds since 1970. Each new link gets a later time than
+ *   every link before it, and lists show the newest first.
+ * - `read` marks the link as read. `archived` moves it from Active to Archived; archiving is not deletion.
+ * - `tags` are trimmed tag names, no two differing only in letter case. A tag exists only while some link has it.
+ */
+export interface SavedLink {
+  readonly id: string;
+  readonly url: string;
+  readonly title: string | null;
+  readonly createdAt: number;
+  readonly read: boolean;
+  readonly archived: boolean;
+  readonly tags: readonly string[];
+}
+
+export function normalizeTitle(title: string | null | undefined): string | null {
+  const trimmed = title?.trim() ?? '';
+  return trimmed === '' ? null : trimmed;
+}
+
+/** The key under which two tag names count as the same tag. */
+export function tagKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** Trims tag names, drops empty ones, and keeps the first spelling of names that differ only in letter case. */
+export function normalizeTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const tag of tags) {
+    const name = tag.trim();
+    const key = tagKey(name);
+    if (name !== '' && !seen.has(key)) {
+      seen.add(key);
+      result.push(name);
+    }
+  }
+  return result;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+/**
+ * Returns the Saved Link in a value read back from storage, or `null` if the value breaks the rules above.
+ * Stored data can be edited outside the app, so it is checked again rather than trusted.
+ */
+export function parseSavedLink(value: unknown): SavedLink | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const { id, url, title, createdAt, read, archived, tags } = value as Record<string, unknown>;
+  if (typeof id !== 'string' || id === '' || typeof url !== 'string') {
+    return null;
+  }
+  const normalized = normalizeHttpUrl(url);
+  if (!normalized.ok || normalized.url !== url) {
+    return null;
+  }
+  if (
+    (title !== null && typeof title !== 'string') ||
+    typeof createdAt !== 'number' ||
+    !Number.isSafeInteger(createdAt) ||
+    typeof read !== 'boolean' ||
+    typeof archived !== 'boolean' ||
+    !isStringArray(tags)
+  ) {
+    return null;
+  }
+  return { id, url, title: normalizeTitle(title), createdAt, read, archived, tags: normalizeTags(tags) };
+}
