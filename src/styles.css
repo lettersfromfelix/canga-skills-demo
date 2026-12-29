@@ -7,6 +7,7 @@
   --text: #1f2328;
   --muted: #59636e;
   --border: #d0d7de;
+  --field-border: #7a838d;
   --accent: #2f5f8a;
   --accent-text: #ffffff;
   --accent-soft: #e6eef6;
@@ -27,6 +28,7 @@
     --text: #e6e8eb;
     --muted: #a3acb6;
     --border: #3a4049;
+    --field-border: #6e7681;
     --accent: #8cb8e6;
     --accent-text: #10161d;
     --accent-soft: #23303d;
@@ -110,7 +112,7 @@ input {
   font: inherit;
   color: inherit;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius);
 }
 
@@ -124,6 +126,11 @@ input:read-only {
 
 .field-message {
   color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.field > .button {
+  justify-self: start;
 }
 
 .form-actions {
@@ -209,8 +216,8 @@ input:read-only {
   border-radius: 999px;
 }
 
-.status:empty {
-  display: none;
+.status {
+  overflow-wrap: anywhere;
 }
 
 .alert {
@@ -218,6 +225,7 @@ input:read-only {
   color: var(--danger);
   background: var(--danger-soft);
   border-radius: var(--radius);
+  overflow-wrap: anywhere;
 }
 
 .link-list {
@@ -291,7 +299,10 @@ input:read-only {
   color: var(--muted);
 }
 
-.visually-hidden {
+/* Empty live regions leave the layout but stay in the accessibility tree, so their next message is announced. */
+.visually-hidden,
+.status:empty,
+.field-message:empty {
   position: absolute;
   width: 1px;
   height: 1px;

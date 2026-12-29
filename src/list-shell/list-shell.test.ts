@@ -72,7 +72,8 @@ const urlInput = () => get<HTMLInputElement>('#link-url');
 const titleInput = () => get<HTMLInputElement>('#link-title');
 const form = () => get<HTMLFormElement>('form');
 const fieldMessage = () => get<HTMLElement>('#link-url-message');
-const alertLine = () => get<HTMLElement>('.alert');
+const saveAlert = () => get<HTMLElement>('#save-alert');
+const loadAlert = () => get<HTMLElement>('#load-alert');
 const statusLine = () => get<HTMLElement>('[role="status"]');
 const emptyTitle = () => (get<HTMLElement>('.empty-state').hidden ? null : get<HTMLElement>('.empty-title').textContent);
 
@@ -91,6 +92,15 @@ function rowFor(text: string): HTMLLIElement {
 }
 
 const editButton = (row: HTMLElement) => get<HTMLButtonElement>('[data-action="edit"]', row);
+const titleLink = (row: HTMLElement) => get<HTMLAnchorElement>('[data-action="open"]', row);
+
+function showSavedLink(): HTMLButtonElement {
+  const button = Array.from(root.querySelectorAll('button')).find((candidate) => candidate.textContent === 'Show saved link');
+  if (button === undefined) {
+    throw new Error('No Show saved link button');
+  }
+  return button;
+}
 
 function pressEscape(): void {
   urlInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -173,7 +183,7 @@ describe('saving and listing links', () => {
     }
     await submit(input, 'Kept');
 
-    expect(fieldMessage().hidden).toBe(false);
+    expect(fieldMessage().getAttribute('aria-live')).toBe('polite');
     expect(fieldMessage().textContent).toBe(expected.message);
     expect(urlInput().getAttribute('aria-invalid')).toBe('true');
     expect(urlInput().value).toBe(input);
@@ -182,8 +192,33 @@ describe('saving and listing links', () => {
     expect(await repository.list()).toEqual([]);
 
     await submit('https://example.com/ok');
-    expect(fieldMessage().hidden).toBe(true);
+    expect(fieldMessage().textContent).toBe('');
     expect(urlInput().hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('refuses pasted or dropped text with a line break or other hidden character inside it', async () => {
+    await mount();
+    function insert(type: 'paste' | 'drop', text: string): boolean {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      const data = { getData: (format: string) => (format === 'text/plain' ? text : '') };
+      Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', { value: data });
+      urlInput().dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+
+    expect(insert('paste', 'https://example.com/a\n')).toBe(false);
+    expect(fieldMessage().textContent).toBe('');
+
+    expect(insert('paste', 'https://example.com/long-\npath')).toBe(true);
+    expect(fieldMessage().textContent).toBe(
+      'That text has a line break or another hidden character inside it, so it was not added. ' +
+        'Copy the link as one line and try again.',
+    );
+    expect(urlInput().hasAttribute('aria-invalid')).toBe(false);
+
+    await submit('https://example.com/a');
+    expect(insert('drop', 'https://example.com/\tb')).toBe(true);
+    expect(fieldMessage().textContent).toMatch(/^That text has a line break/);
   });
 
   it('surfaces the existing link instead of saving a duplicate', async () => {
@@ -201,8 +236,13 @@ describe('saving and listing links', () => {
     expect(document.activeElement).toBe(urlInput());
     expect(await repository.list()).toHaveLength(2);
 
+    expect(showSavedLink().hidden).toBe(false);
+    showSavedLink().click();
+    expect(document.activeElement).toBe(titleLink(rowFor('First')));
+
     await submit('https://example.com/c');
     expect(rowFor('First').classList.contains('is-surfaced')).toBe(false);
+    expect(showSavedLink().hidden).toBe(true);
   });
 
   it('hides archived links from the default view', async () => {
@@ -283,6 +323,11 @@ describe('editing links', () => {
     expect(rowFor('First').classList.contains('is-surfaced')).toBe(true);
     expect(get('#link-form-heading').textContent).toBe('Edit link');
     expect(await repository.list()).toEqual(before);
+
+    editButton(rowFor('First')).click();
+    expect(rowFor('First').classList.contains('is-surfaced')).toBe(false);
+    expect(fieldMessage().textContent).toBe('');
+    expect(showSavedLink().hidden).toBe(true);
   });
 
   it('leaves edit mode on Cancel or Escape without saving', async () => {
@@ -335,9 +380,9 @@ describe('failures', () => {
     await mount([], stubRepository({ add: () => Promise.reject(new DOMException('failed', name)) }));
     await submit('https://example.com/a', 'First');
 
-    expect(alertLine().getAttribute('role')).toBe('alert');
-    expect(alertLine().hidden).toBe(false);
-    expect(alertLine().textContent).toBe(message);
+    expect(saveAlert().getAttribute('role')).toBe('alert');
+    expect(saveAlert().hidden).toBe(false);
+    expect(saveAlert().textContent).toBe(message);
     expect(urlInput().value).toBe('https://example.com/a');
     expect(titleInput().value).toBe('First');
   });
@@ -370,8 +415,48 @@ describe('failures', () => {
     await submit('https://example.com/1', 'First');
 
     expect(statusLine().textContent).toBe('Saved “First”.');
-    expect(alertLine().textContent).toBe(LOAD_FAILED);
+    expect(loadAlert().textContent).toBe(LOAD_FAILED);
     expect(urlInput().value).toBe('');
+  });
+
+  it('keeps reporting a failed read until a read succeeds', async () => {
+    const reads = [Promise.reject(new Error('read failed')), Promise.resolve([link(1)])];
+    await mount(
+      [],
+      stubRepository({
+        add: (input) =>
+          Promise.resolve<AddResult>(
+            input.url === '' ? { ok: false, reason: 'empty', message: 'Enter a URL.' } : { ok: true, link: link(1) },
+          ),
+        list: () => reads.shift() ?? Promise.resolve([]),
+      }),
+    );
+    expect(loadAlert().textContent).toBe(LOAD_FAILED);
+
+    await submit('');
+    expect(fieldMessage().textContent).toBe('Enter a URL.');
+    expect(loadAlert().hidden).toBe(false);
+    expect(loadAlert().textContent).toBe(LOAD_FAILED);
+
+    await submit('https://example.com/1');
+    expect(loadAlert().hidden).toBe(true);
+    expect(rowTitles()).toEqual(['https://example.com/1']);
+  });
+
+  it('leaves focus where the person moved it while a save was pending', async () => {
+    const pending = deferred<AddResult>();
+    const search = document.createElement('input');
+    await mount([() => ({ name: 'search', controls: search })], stubRepository({ add: () => pending.promise }));
+
+    urlInput().value = 'https://example.com/1';
+    urlInput().focus();
+    get<HTMLButtonElement>('button[type="submit"]').click();
+    search.focus();
+    pending.resolve({ ok: true, link: link(1) });
+    await settled();
+
+    expect(statusLine().textContent).toBe('Saved “https://example.com/1”.');
+    expect(document.activeElement).toBe(search);
   });
 
   it('lets only the newest read report', async () => {
@@ -402,7 +487,7 @@ describe('failures', () => {
     await first;
 
     expect(rowTitles()).toEqual(['Fresh']);
-    expect(alertLine().hidden).toBe(true);
+    expect(loadAlert().hidden).toBe(true);
   });
 
   it('keeps a newer draft while a save is pending', async () => {
@@ -470,7 +555,8 @@ describe('duplicates saved elsewhere', () => {
     await submit('https://example.com/1');
 
     expect(fieldMessage().textContent).toBe('This link is already saved as “First”.');
-    expect(alertLine().textContent).toBe(LOAD_FAILED);
+    expect(loadAlert().textContent).toBe(LOAD_FAILED);
+    expect(showSavedLink().hidden).toBe(true);
   });
 
   it('says when the existing link is hidden by the view', async () => {
@@ -487,6 +573,7 @@ describe('duplicates saved elsewhere', () => {
     expect(fieldMessage().textContent).toBe(
       'This link is already saved as “First”. It is hidden by the current view or filters.',
     );
+    expect(showSavedLink().hidden).toBe(true);
   });
 });
 
@@ -571,7 +658,7 @@ describe('the feature seam', () => {
     expect(emptyTitle()).toBe('No archived links.');
 
     expect(await host.update('missing', { read: true })).toBeNull();
-    expect(alertLine().textContent).toBe('This link no longer exists.');
+    expect(saveAlert().textContent).toBe('This link no longer exists.');
   });
 
   it('reports a rejected feature write and resolves to null', async () => {
@@ -586,7 +673,7 @@ describe('the feature seam', () => {
       stubRepository({ update: () => Promise.reject(new DOMException('full', 'QuotaExceededError')) }),
     );
     await expect(host?.update('id-1', { read: true })).resolves.toBeNull();
-    expect(alertLine().textContent).toBe("The browser's storage is full, so the change was not saved.");
+    expect(saveAlert().textContent).toBe("The browser's storage is full, so the change was not saved.");
   });
 
   it('combines filters from two features', async () => {
@@ -653,6 +740,12 @@ describe('the feature seam', () => {
     if (host === undefined) {
       throw new Error('setup failed');
     }
+
+    const title = titleLink(rowFor('First'));
+    title.focus();
+    host.refresh();
+    expect(document.activeElement).not.toBe(title);
+    expect(document.activeElement).toBe(titleLink(rowFor('First')));
 
     const button = get<HTMLButtonElement>('[data-action="toggle"]', rowFor('First'));
     button.focus();

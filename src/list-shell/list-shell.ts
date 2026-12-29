@@ -11,6 +11,9 @@ const OPEN_FAILED =
   "This browser could not open the reading list's storage, so links cannot be saved here. " +
   'Private windows or strict privacy settings can block it.';
 const LOAD_FAILED = 'The list could not be loaded. Reload the page to try again.';
+const HIDDEN_CHARACTER =
+  'That text has a line break or another hidden character inside it, so it was not added. ' +
+  'Copy the link as one line and try again.';
 
 /** The message for a rejected repository call; a rejected write saved nothing. */
 function failureMessage(error: unknown): string {
@@ -91,7 +94,6 @@ export async function mountReadingList(
   let surfacedId: string | null = null;
   let saving = false;
   let loadSeq = 0;
-  let alertIsLoadError = false;
   let features: readonly ListFeature[] = [];
 
   const page = element('div', 'page');
@@ -117,10 +119,14 @@ export async function mountReadingList(
   urlInput.autocomplete = 'off';
   urlInput.spellcheck = false;
   urlInput.setAttribute('aria-describedby', 'link-url-message');
+  // Stays in the accessibility tree while empty, so a message is announced even when focus is already in the field.
   const fieldMessage = element('p', 'field-message');
   fieldMessage.id = 'link-url-message';
-  fieldMessage.hidden = true;
-  urlField.append(urlLabel, urlInput, fieldMessage);
+  fieldMessage.setAttribute('aria-live', 'polite');
+  const showExisting = element('button', 'button', 'Show saved link');
+  showExisting.type = 'button';
+  showExisting.hidden = true;
+  urlField.append(urlLabel, urlInput, fieldMessage, showExisting);
 
   const titleField = element('div', 'field');
   const titleLabel = element('label', undefined, 'Title ');
@@ -151,7 +157,13 @@ export async function mountReadingList(
   const controls = element('div', 'list-controls');
   const status = element('p', 'status');
   status.setAttribute('role', 'status');
+  // A failed read stays reported until a read succeeds; a failed write is replaced by the next attempt.
+  const loadAlert = element('p', 'alert');
+  loadAlert.id = 'load-alert';
+  loadAlert.setAttribute('role', 'alert');
+  loadAlert.hidden = true;
   const alert = element('p', 'alert');
+  alert.id = 'save-alert';
   alert.setAttribute('role', 'alert');
   alert.hidden = true;
   const list = element('ul', 'link-list');
@@ -160,7 +172,7 @@ export async function mountReadingList(
   const emptyTitle = element('p', 'empty-title');
   const emptyHint = element('p', 'empty-hint');
   emptyState.append(emptyTitle, emptyHint);
-  listSection.append(listHeading, controls, status, alert, list, emptyState);
+  listSection.append(listHeading, controls, status, loadAlert, alert, list, emptyState);
 
   main.append(formSection, listSection);
   page.append(header, main);
@@ -170,28 +182,40 @@ export async function mountReadingList(
     status.textContent = message;
   }
 
-  function showAlert(message: string, isLoadError = false): void {
+  function showAlert(message: string): void {
     alert.textContent = message;
     alert.hidden = false;
-    alertIsLoadError = isLoadError;
   }
 
   function clearAlert(): void {
     alert.textContent = '';
     alert.hidden = true;
-    alertIsLoadError = false;
   }
 
-  function showFieldMessage(message: string): void {
+  function setLoadFailed(failed: boolean): void {
+    loadAlert.textContent = failed ? LOAD_FAILED : '';
+    loadAlert.hidden = !failed;
+  }
+
+  function showFieldMessage(message: string, markInvalid = true): void {
     fieldMessage.textContent = message;
-    fieldMessage.hidden = false;
-    urlInput.setAttribute('aria-invalid', 'true');
+    showExisting.hidden = true;
+    if (markInvalid) {
+      urlInput.setAttribute('aria-invalid', 'true');
+    }
   }
 
   function clearFieldMessage(): void {
     fieldMessage.textContent = '';
-    fieldMessage.hidden = true;
+    showExisting.hidden = true;
     urlInput.removeAttribute('aria-invalid');
+  }
+
+  function clearSurfaced(): void {
+    surfacedId = null;
+    for (const row of rows()) {
+      row.classList.remove('is-surfaced');
+    }
   }
 
   function rows(): HTMLLIElement[] {
@@ -228,6 +252,7 @@ export async function mountReadingList(
     urlInput.value = editStart.url;
     titleInput.value = editStart.title;
     clearFieldMessage();
+    clearSurfaced();
     formHeading.textContent = 'Edit link';
     submitButton.textContent = 'Save changes';
     cancelButton.hidden = false;
@@ -264,6 +289,7 @@ export async function mountReadingList(
     anchor.href = link.url;
     anchor.target = '_blank';
     anchor.rel = 'noopener noreferrer';
+    anchor.dataset.action = 'open';
     body.append(anchor);
     if (link.title !== null) {
       body.append(element('p', 'link-url', link.url));
@@ -347,9 +373,7 @@ export async function mountReadingList(
       if (seq !== loadSeq) {
         return false;
       }
-      if (alertIsLoadError) {
-        clearAlert();
-      }
+      setLoadFailed(false);
       links = loaded;
       for (const feature of features) {
         feature.onLinks?.(links);
@@ -358,7 +382,7 @@ export async function mountReadingList(
       return true;
     } catch {
       if (seq === loadSeq) {
-        showAlert(LOAD_FAILED, true);
+        setLoadFailed(true);
       }
       return false;
     }
@@ -367,15 +391,26 @@ export async function mountReadingList(
   function showDuplicate(existing: SavedLink, fresh: boolean): void {
     let message = `This link is already saved as “${displayName(existing)}”.`;
     const row = findRow(existing.id);
-    if (row !== null) {
-      row.classList.add('is-surfaced');
-      if (typeof row.scrollIntoView === 'function') {
-        row.scrollIntoView({ block: 'nearest' });
-      }
-    } else if (fresh) {
+    if (row === null && fresh) {
       message += ' It is hidden by the current view or filters.';
     }
     showFieldMessage(message);
+    // Focus stays in the URL field so the person can fix it; this button takes them to the highlighted row.
+    if (row !== null) {
+      row.classList.add('is-surfaced');
+      showExisting.hidden = false;
+    }
+  }
+
+  function goToSurfaced(): void {
+    const row = surfacedId === null ? null : findRow(surfacedId);
+    const anchor = row === null ? null : findAction(row, 'open');
+    if (anchor === null) {
+      showExisting.hidden = true;
+      urlInput.focus();
+      return;
+    }
+    anchor.focus();
   }
 
   async function save(): Promise<void> {
@@ -400,10 +435,7 @@ export async function mountReadingList(
     announce('');
     clearAlert();
     clearFieldMessage();
-    surfacedId = null;
-    for (const row of rows()) {
-      row.classList.remove('is-surfaced');
-    }
+    clearSurfaced();
 
     let focusAfter: () => void = () => urlInput.focus();
     try {
@@ -438,9 +470,31 @@ export async function mountReadingList(
     } finally {
       setBusy(false);
     }
-    focusAfter();
+    // If the person moved on while the save was pending, leave their focus where it is.
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body || form.contains(focused)) {
+      focusAfter();
+    }
   }
 
+  /**
+   * Single-line fields drop line breaks before script sees the value, but `normalizeHttpUrl` refuses control
+   * characters rather than silently change a URL; refuse pasted or dropped text that has them inside it.
+   */
+  function refuseHiddenCharacters(event: Event, text: string | undefined): void {
+    if (!saving && text !== undefined && /\p{Cc}/u.test(text.trim())) {
+      event.preventDefault();
+      showFieldMessage(HIDDEN_CHARACTER, false);
+    }
+  }
+
+  urlInput.addEventListener('paste', (event) => {
+    refuseHiddenCharacters(event, event.clipboardData?.getData('text/plain'));
+  });
+  urlInput.addEventListener('drop', (event) => {
+    refuseHiddenCharacters(event, event.dataTransfer?.getData('text/plain'));
+  });
+  showExisting.addEventListener('click', goToSurfaced);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!saving) {

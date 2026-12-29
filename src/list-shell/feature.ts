@@ -15,7 +15,10 @@ export interface ListRow {
   readonly element: HTMLLIElement;
   /** Empty, under the title and URL; for badges and tags. */
   readonly details: HTMLElement;
-  /** Holds the shell's Edit button; append buttons after it. Give each a `data-action` unique within the row. */
+  /**
+   * Holds the shell's Edit button; append buttons after it. Give each a `data-action` unique within the row; the shell
+   * uses `open` and `edit`.
+   */
   readonly actions: HTMLElement;
 }
 

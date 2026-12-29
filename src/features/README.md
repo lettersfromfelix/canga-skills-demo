@@ -30,9 +30,9 @@ controls appear: read-archive, search, tags. Build a feature by replacing its pl
 - **Rows are rebuilt on every render.** Add to `row.details` (badges, tags) and `row.actions` (buttons after Edit) in
   `renderRow`, and keep no references to row elements between renders.
 - **Give every focusable control in a row a `data-action`** that is unique within that row, for example
-  `toggle-read`, `archive`, or `remove-tag:<name>`. After a re-render, the shell puts focus back on the control with the
-  same `data-action` in the same row. If that control is gone, focus goes to the row's Edit button, then a nearby row,
-  then the list heading.
+  `toggle-read`, `archive`, or `remove-tag:<name>`. The shell's own are `open` (the title link) and `edit`. After a
+  re-render, the shell puts focus back on the control with the same `data-action` in the same row. If that control is
+  gone, focus goes to the row's Edit button, then a nearby row, then the list heading.
 - **Never build HTML or CSS selectors from link data.** Set text with `textContent` and attributes with properties or
   `setAttribute`. Find elements by comparing values in a loop, not with a selector built from an ID, URL, title or tag.
 - **Add nothing that loads anything.** No images, favicons, previews, iframes or web fonts. The page makes no network
