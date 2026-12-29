@@ -1,7 +1,10 @@
+import './styles.css';
+import { features } from './features';
+import { startReadingList } from './list-shell/list-shell';
+import { openSavedLinkRepository } from './saved-link-repository';
+
 const root = document.querySelector<HTMLElement>('#app');
 
 if (root) {
-  const heading = document.createElement('h1');
-  heading.textContent = 'Reading list';
-  root.replaceChildren(heading);
+  void startReadingList(root, { open: () => openSavedLinkRepository(), features });
 }
