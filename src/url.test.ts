@@ -12,6 +12,7 @@ describe('normalizeHttpUrl', () => {
     ['https://bücher.example/', 'https://xn--bcher-kva.example/'],
     ['http://[::1]:5173/', 'http://[::1]:5173/'],
     ['https://example.com/a%5Cb', 'https://example.com/a%5Cb'],
+    ['https://example.com/100%25?q=%e2%82%ac', 'https://example.com/100%25?q=%e2%82%ac'],
   ])('accepts %j as %j', (input, url) => {
     expect(normalizeHttpUrl(input)).toEqual({ ok: true, url });
   });
@@ -30,6 +31,9 @@ describe('normalizeHttpUrl', () => {
     ['https://example.com\\path', 'invalid'],
     ['https:\\\\example.com', 'invalid'],
     ['https://example.com/?q=a\\b', 'invalid'],
+    ['https://example.com/%ZZ', 'invalid'],
+    ['https://example.com/50%', 'invalid'],
+    ['https://example.com/?q=%4', 'invalid'],
     ['\u0000javascript:alert(1)', 'invalid'],
     ['java\tscript:alert(1)', 'invalid'],
     ['javascript:alert(1)', 'unsupported-scheme'],

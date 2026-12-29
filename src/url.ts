@@ -43,6 +43,10 @@ export function normalizeHttpUrl(input: string): NormalizedUrl {
   if (!/^https?:\/\/[^/]/i.test(trimmed)) {
     return reject('invalid');
   }
+  // The parser keeps a `%` that does not start an escape, which no server can decode reliably.
+  if (/%(?![0-9a-f]{2})/i.test(trimmed)) {
+    return reject('invalid');
+  }
   if (parsed.username !== '' || parsed.password !== '') {
     return reject('credentials');
   }

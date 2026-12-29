@@ -2,7 +2,7 @@
 
 REPO := $(shell git remote get-url origin 2>/dev/null | sed -E 's|\.git$$||; s|^.*github\.com[:/]||')
 LABELS := wayfinder:map wayfinder:research wayfinder:prototype wayfinder:grilling wayfinder:task check
-NPM_CI := npm ci --engine-strict --no-audit --no-fund
+NPM_CI := npm ci --engine-strict --include=dev --no-audit --no-fund
 
 .PHONY: setup repo skills labels check dev build
 
