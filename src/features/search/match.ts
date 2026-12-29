@@ -9,13 +9,23 @@ export function searchKey(text: string): string {
   return tagKey(text).normalize('NFC');
 }
 
+// Links are read-only, and every load or save brings new link objects, so each link's keys are folded once and reused
+// while the person types.
+const linkKeys = new WeakMap<SavedLink, readonly string[]>();
+
+function keysOf(link: SavedLink): readonly string[] {
+  let keys = linkKeys.get(link);
+  if (keys === undefined) {
+    keys = link.title === null ? [searchKey(link.url)] : [searchKey(link.url), searchKey(link.title)];
+    linkKeys.set(link, keys);
+  }
+  return keys;
+}
+
 /**
  * Whether the link's URL, as stored and shown, or its manual title contains `queryKey`, a key from `searchKey`. Tags
  * and read or archived status play no part. An empty key matches every link.
  */
 export function matchesSearch(link: SavedLink, queryKey: string): boolean {
-  if (queryKey === '') {
-    return true;
-  }
-  return searchKey(link.url).includes(queryKey) || (link.title !== null && searchKey(link.title).includes(queryKey));
+  return queryKey === '' || keysOf(link).some((key) => key.includes(queryKey));
 }

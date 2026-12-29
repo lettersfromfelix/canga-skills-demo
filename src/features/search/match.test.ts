@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SavedLink } from '../../saved-link';
+import { normalizeHttpUrl } from '../../url';
 import { matchesSearch, searchKey } from './match';
 
 function link(fields: Partial<SavedLink> = {}): SavedLink {
@@ -38,6 +39,19 @@ describe('matchesSearch', () => {
 
   it.each(['docs/guide', 'EXAMPLE.COM', 'https://', '/Docs/G'])('finds the URL by %j even with a title', (query) => {
     expect(finds(link(), query)).toBe(true);
+  });
+
+  it('searches the URL as stored and shown, not decoded', () => {
+    const stored = normalizeHttpUrl('https://Café.example/Menü');
+    if (!stored.ok) {
+      throw new Error('the fixture URL should be valid');
+    }
+    const saved = link({ url: stored.url, title: null });
+    expect(stored.url).toBe('https://xn--caf-dma.example/Men%C3%BC');
+    expect(finds(saved, 'xn--caf')).toBe(true);
+    expect(finds(saved, 'men%c3%bc')).toBe(true);
+    expect(finds(saved, 'café')).toBe(false);
+    expect(finds(saved, 'menü')).toBe(false);
   });
 
   it('finds a link without a title by its URL', () => {
