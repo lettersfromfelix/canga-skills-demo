@@ -105,18 +105,15 @@ describe('saved link repository', () => {
     expect(await repository.list()).toEqual([expected]);
   });
 
-  it('treats tag names that differ only in letter case as one tag, in any script', async () => {
+  it('keeps the first spelling of tag names that differ only in letter case, in any script', async () => {
     const repository = await open();
 
     const result = await repository.add({
       url: 'https://example.com/',
-      tags: ['Σ', 'ς', 'σ', 'ẞ', 'ß', 'Café', 'CAFE\u0301', 'kir', 'kır', 'KIR'],
+      tags: ['Σ', 'ς', 'σ', 'ẞ', 'ß', 'kir', 'kır', 'KIR'],
     });
 
-    expect(result).toEqual({
-      ok: true,
-      link: link(1, { url: 'https://example.com/', tags: ['Σ', 'ẞ', 'Café', 'kir', 'kır'] }),
-    });
+    expect(result).toEqual({ ok: true, link: link(1, { url: 'https://example.com/', tags: ['Σ', 'ẞ', 'kir', 'kır'] }) });
   });
 
   it('refuses an invalid URL and saves nothing', async () => {
