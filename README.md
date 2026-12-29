@@ -103,6 +103,16 @@ The loop's settings are in `instructions/build.md`. Change them between runs and
 | Progress reports | Ask the orchestrator for a report, or open its dashboard. Run `/cng-report` in another tab for plain-language reports on a schedule. |
 | `worker_model`, `role_model` | Add these settings to choose the model for workers, and the model for reviewers and mergers. Try a fast model for one role and a slower, stronger model for the other. |
 
+## Work on the app
+
+The app is a static TypeScript page built with Vite. It needs Node.js 22.22.2 or a later 22.x, 24.15 or a later 24.x,
+or 26 and later, with npm; CI uses the Node that GitHub's `ubuntu-latest` runner ships.
+
+- `make dev` serves the app at `http://127.0.0.1:5173/`, on this machine only. The browser keeps saved data for that
+  exact address, so always open the app there.
+- `make build` writes the static site to `dist/`.
+- `make check` runs what CI runs: a clean install from the lockfile, then lint, type checks, tests and the build.
+
 ## Credits and license
 
 The wayfinder, grilling, domain-modeling, prototype, and research skills come from
