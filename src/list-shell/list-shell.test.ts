@@ -196,7 +196,7 @@ describe('saving and listing links', () => {
     expect(urlInput().hasAttribute('aria-invalid')).toBe(false);
   });
 
-  it('refuses pasted or dropped text with a line break or other hidden character inside it', async () => {
+  it('refuses pasted or dropped text that would put a line break or other hidden character inside the URL', async () => {
     await mount();
     function insert(type: 'paste' | 'drop', text: string): boolean {
       const event = new Event(type, { bubbles: true, cancelable: true });
@@ -211,14 +211,24 @@ describe('saving and listing links', () => {
 
     expect(insert('paste', 'https://example.com/long-\npath')).toBe(true);
     expect(fieldMessage().textContent).toBe(
-      'That text has a line break or another hidden character inside it, so it was not added. ' +
+      'That text would put a line break or another hidden character inside the URL, so it was not added. ' +
         'Copy the link as one line and try again.',
     );
     expect(urlInput().hasAttribute('aria-invalid')).toBe(false);
 
+    urlInput().value = 'https://example.com/path';
+    urlInput().setSelectionRange(20, 20);
+    expect(insert('paste', 'long-\n')).toBe(true);
+    urlInput().setSelectionRange(24, 24);
+    expect(insert('paste', '\n')).toBe(false);
+    urlInput().select();
+    expect(insert('paste', 'https://example.com/other\n')).toBe(false);
+    expect(insert('drop', 'https://example.com/other\n')).toBe(true);
+
     await submit('https://example.com/a');
+    expect(insert('drop', 'https://example.com/b\n')).toBe(false);
     expect(insert('drop', 'https://example.com/\tb')).toBe(true);
-    expect(fieldMessage().textContent).toMatch(/^That text has a line break/);
+    expect(fieldMessage().textContent).toMatch(/^That text would put a line break/);
   });
 
   it('surfaces the existing link instead of saving a duplicate', async () => {
@@ -574,6 +584,34 @@ describe('duplicates saved elsewhere', () => {
       'This link is already saved as “First”. It is hidden by the current view or filters.',
     );
     expect(showSavedLink().hidden).toBe(true);
+  });
+
+  it('keeps the duplicate message and Show saved link true to the rows shown after the view changes', async () => {
+    let host: ListShellHost | undefined;
+    const capture: ListFeatureFactory = (given) => {
+      host = given;
+      return { name: 'capture' };
+    };
+    await mount([capture]);
+    if (host === undefined) {
+      throw new Error('setup failed');
+    }
+    await submit('https://example.com/a', 'First');
+    await submit('https://example.com/a');
+    showSavedLink().focus();
+
+    host.setView('archived');
+    expect(showSavedLink().hidden).toBe(true);
+    expect(document.activeElement).toBe(urlInput());
+    expect(fieldMessage().textContent).toBe(
+      'This link is already saved as “First”. It is hidden by the current view or filters.',
+    );
+
+    host.setView('active');
+    expect(showSavedLink().hidden).toBe(false);
+    expect(rowFor('First').classList.contains('is-surfaced')).toBe(true);
+    expect(fieldMessage().textContent).toBe('This link is already saved as “First”.');
+    expect(urlInput().getAttribute('aria-invalid')).toBe('true');
   });
 });
 

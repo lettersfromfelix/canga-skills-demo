@@ -12,7 +12,7 @@ const OPEN_FAILED =
   'Private windows or strict privacy settings can block it.';
 const LOAD_FAILED = 'The list could not be loaded. Reload the page to try again.';
 const HIDDEN_CHARACTER =
-  'That text has a line break or another hidden character inside it, so it was not added. ' +
+  'That text would put a line break or another hidden character inside the URL, so it was not added. ' +
   'Copy the link as one line and try again.';
 
 /** The message for a rejected repository call; a rejected write saved nothing. */
@@ -91,7 +91,8 @@ export async function mountReadingList(
   let view: ListView = 'active';
   let editingId: string | null = null;
   let editStart = { url: '', title: '' };
-  let surfacedId: string | null = null;
+  // The saved link a refused duplicate points to; `confirmed` once a read after the refusal has succeeded.
+  let surfaced: { link: SavedLink; confirmed: boolean } | null = null;
   let saving = false;
   let loadSeq = 0;
   let features: readonly ListFeature[] = [];
@@ -198,24 +199,48 @@ export async function mountReadingList(
   }
 
   function showFieldMessage(message: string, markInvalid = true): void {
+    clearSurfaced();
     fieldMessage.textContent = message;
-    showExisting.hidden = true;
     if (markInvalid) {
       urlInput.setAttribute('aria-invalid', 'true');
     }
   }
 
   function clearFieldMessage(): void {
+    clearSurfaced();
     fieldMessage.textContent = '';
-    showExisting.hidden = true;
     urlInput.removeAttribute('aria-invalid');
   }
 
   function clearSurfaced(): void {
-    surfacedId = null;
+    surfaced = null;
+    showExisting.hidden = true;
     for (const row of rows()) {
       row.classList.remove('is-surfaced');
     }
+  }
+
+  /** Keeps the duplicate message and its "Show saved link" action true to the rows shown now. */
+  function syncSurfaced(): void {
+    if (surfaced === null) {
+      return;
+    }
+    const { id } = surfaced.link;
+    const row = findRow(id);
+    row?.classList.add('is-surfaced');
+    let message = `This link is already saved as “${displayName(surfaced.link)}”.`;
+    if (row === null && surfaced.confirmed && links.some((link) => link.id === id)) {
+      message += ' It is hidden by the current view or filters.';
+    }
+    // Writing the same text again could announce it again on every render.
+    if (fieldMessage.textContent !== message) {
+      fieldMessage.textContent = message;
+    }
+    // Focus stays in the URL field so the person can fix it; this button takes them to the highlighted row.
+    if (row === null && document.activeElement === showExisting) {
+      urlInput.focus();
+    }
+    showExisting.hidden = row === null;
   }
 
   function rows(): HTMLLIElement[] {
@@ -252,7 +277,6 @@ export async function mountReadingList(
     urlInput.value = editStart.url;
     titleInput.value = editStart.title;
     clearFieldMessage();
-    clearSurfaced();
     formHeading.textContent = 'Edit link';
     submitButton.textContent = 'Save changes';
     cancelButton.hidden = false;
@@ -281,7 +305,7 @@ export async function mountReadingList(
   function buildRow(link: SavedLink): HTMLLIElement {
     const row = element('li', 'link-row');
     row.dataset.linkId = link.id;
-    if (link.id === surfacedId) {
+    if (link.id === surfaced?.link.id) {
       row.classList.add('is-surfaced');
     }
     const body = element('div', 'link-main');
@@ -346,6 +370,7 @@ export async function mountReadingList(
     emptyState.hidden = empty === null;
     emptyTitle.textContent = empty?.[0] ?? '';
     emptyHint.textContent = empty?.[1] ?? '';
+    syncSurfaced();
 
     if (focusMemo !== null) {
       const { linkId, index, action } = focusMemo;
@@ -375,6 +400,9 @@ export async function mountReadingList(
       }
       setLoadFailed(false);
       links = loaded;
+      if (surfaced !== null) {
+        surfaced.confirmed = true;
+      }
       for (const feature of features) {
         feature.onLinks?.(links);
       }
@@ -388,22 +416,8 @@ export async function mountReadingList(
     }
   }
 
-  function showDuplicate(existing: SavedLink, fresh: boolean): void {
-    let message = `This link is already saved as “${displayName(existing)}”.`;
-    const row = findRow(existing.id);
-    if (row === null && fresh) {
-      message += ' It is hidden by the current view or filters.';
-    }
-    showFieldMessage(message);
-    // Focus stays in the URL field so the person can fix it; this button takes them to the highlighted row.
-    if (row !== null) {
-      row.classList.add('is-surfaced');
-      showExisting.hidden = false;
-    }
-  }
-
   function goToSurfaced(): void {
-    const row = surfacedId === null ? null : findRow(surfacedId);
+    const row = surfaced === null ? null : findRow(surfaced.link.id);
     const anchor = row === null ? null : findAction(row, 'open');
     if (anchor === null) {
       showExisting.hidden = true;
@@ -435,7 +449,6 @@ export async function mountReadingList(
     announce('');
     clearAlert();
     clearFieldMessage();
-    clearSurfaced();
 
     let focusAfter: () => void = () => urlInput.focus();
     try {
@@ -455,9 +468,10 @@ export async function mountReadingList(
         }
         await reload();
       } else if (result.reason === 'duplicate') {
-        surfacedId = result.existing.id;
-        const fresh = await reload();
-        showDuplicate(result.existing, fresh);
+        surfaced = { link: result.existing, confirmed: false };
+        urlInput.setAttribute('aria-invalid', 'true');
+        await reload();
+        syncSurfaced();
       } else if (result.reason === 'not-found') {
         leaveEditMode();
         showAlert(result.message);
@@ -477,22 +491,32 @@ export async function mountReadingList(
     }
   }
 
+  /** Whether inserting `text` would leave a control character inside the URL, not just at its ends. */
+  function putsHiddenCharacterInside(text: string, atCaret: boolean): boolean {
+    const { value, selectionStart, selectionEnd } = urlInput;
+    if (atCaret && selectionStart !== null && selectionEnd !== null) {
+      return /\p{Cc}/u.test((value.slice(0, selectionStart) + text + value.slice(selectionEnd)).trim());
+    }
+    // A drop lands under the pointer, which is not known yet; any control character could end up inside.
+    return /\p{Cc}/u.test(value === '' ? text.trim() : text);
+  }
+
   /**
-   * Single-line fields drop line breaks before script sees the value, but `normalizeHttpUrl` refuses control
-   * characters rather than silently change a URL; refuse pasted or dropped text that has them inside it.
+   * Single-line fields drop or replace line breaks before script sees the value, but `normalizeHttpUrl` refuses
+   * control characters rather than silently change a URL; refuse pasted or dropped text that would put them inside it.
    */
-  function refuseHiddenCharacters(event: Event, text: string | undefined): void {
-    if (!saving && text !== undefined && /\p{Cc}/u.test(text.trim())) {
+  function refuseHiddenCharacters(event: Event, text: string | undefined, atCaret: boolean): void {
+    if (!saving && text !== undefined && putsHiddenCharacterInside(text, atCaret)) {
       event.preventDefault();
       showFieldMessage(HIDDEN_CHARACTER, false);
     }
   }
 
   urlInput.addEventListener('paste', (event) => {
-    refuseHiddenCharacters(event, event.clipboardData?.getData('text/plain'));
+    refuseHiddenCharacters(event, event.clipboardData?.getData('text/plain'), true);
   });
   urlInput.addEventListener('drop', (event) => {
-    refuseHiddenCharacters(event, event.dataTransfer?.getData('text/plain'));
+    refuseHiddenCharacters(event, event.dataTransfer?.getData('text/plain'), false);
   });
   showExisting.addEventListener('click', goToSurfaced);
   form.addEventListener('submit', (event) => {
