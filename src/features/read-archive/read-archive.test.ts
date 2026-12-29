@@ -5,13 +5,15 @@ import type { SavedLink } from '../../saved-link';
 import { openSavedLinkRepository, type NewSavedLink, type SavedLinkRepository } from '../../saved-link-repository';
 import { readArchiveFeature } from './read-archive';
 
+let factory: IDBFactory;
 let repository: SavedLinkRepository;
 let root: HTMLDivElement;
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 let xhrSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(async () => {
-  repository = await openSavedLinkRepository({ factory: new IDBFactory() });
+  factory = new IDBFactory();
+  repository = await openSavedLinkRepository({ factory });
   root = document.createElement('div');
   document.body.append(root);
   fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -73,14 +75,29 @@ function action(row: HTMLElement, name: string): HTMLButtonElement {
   return found;
 }
 
+/** The view chips' labels, as a screen reader names them, without the check mark hidden from it. */
+function chipLabel(button: HTMLButtonElement): string {
+  return Array.from(button.childNodes)
+    .filter((node) => !(node instanceof Element && node.getAttribute('aria-hidden') === 'true'))
+    .map((node) => node.textContent)
+    .join('');
+}
+
 function chip(label: string): HTMLButtonElement {
   const found = Array.from(root.querySelectorAll<HTMLButtonElement>('.list-controls .chip')).find(
-    (button) => button.textContent === label,
+    (button) => chipLabel(button) === label,
   );
   if (found === undefined) {
     throw new Error(`No ${label} chip`);
   }
   return found;
+}
+
+/** The chips that show a check mark. */
+function checked(): string[] {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>('.list-controls .chip'))
+    .filter((button) => button.querySelector<HTMLElement>('[aria-hidden="true"]')?.hidden === false)
+    .map(chipLabel);
 }
 
 const badges = (row: HTMLElement) => Array.from(row.querySelectorAll('.link-details .badge'), (b) => b.textContent);
@@ -148,6 +165,7 @@ describe('archive and restore', () => {
     await mountWith({ url: 'https://example.com/1', title: 'First' }, { url: 'https://example.com/2', title: 'Second' });
     expect(chip('Active').getAttribute('aria-pressed')).toBe('true');
     expect(chip('Archived').getAttribute('aria-pressed')).toBe('false');
+    expect(checked()).toEqual(['Active']);
 
     action(rowFor('First'), 'archive').click();
     await announced('Archived “First”.');
@@ -159,6 +177,7 @@ describe('archive and restore', () => {
     archived.click();
     expect(archived.getAttribute('aria-pressed')).toBe('true');
     expect(chip('Active').getAttribute('aria-pressed')).toBe('false');
+    expect(checked()).toEqual(['Archived']);
     expect(document.activeElement).toBe(archived);
     expect(rowTitles()).toEqual(['First']);
     expect(actions(rowFor('First'))).toEqual(['open', 'edit', 'toggle-read', 'restore']);
@@ -232,6 +251,26 @@ describe('writes', () => {
 
     expect(await stored('Second')).toEqual({ ...second, read: true, archived: true, tags: ['changed'] });
     expect(rowTitles()).toEqual(['First']);
+  });
+
+  it('keeps an archive made in another tab when this page marks its stale row read', async () => {
+    await mountWith({ url: 'https://example.com/1', title: 'First' });
+    const first = await stored('First');
+    const otherTab = await openSavedLinkRepository({ factory });
+    try {
+      await otherTab.update(first.id, { archived: true });
+    } finally {
+      otherTab.close();
+    }
+    const update = vi.spyOn(repository, 'update');
+
+    action(rowFor('First'), 'toggle-read').click();
+    await announced('Marked “First” as read.');
+
+    expect(update).toHaveBeenCalledExactlyOnceWith(first.id, { read: true });
+    expect(await stored('First')).toEqual({ ...first, read: true, archived: true });
+    expect(rowTitles()).toEqual([]);
+    expect(emptyTitle()).toBe('No active links.');
   });
 
   it('writes once when a button is pressed again before its write finishes', async () => {

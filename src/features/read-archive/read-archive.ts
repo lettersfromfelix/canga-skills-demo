@@ -31,7 +31,12 @@ export const readArchiveFeature: ListFeatureFactory = (host) => {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'chip';
-    chip.textContent = label;
+    // aria-pressed tells assistive technology which view is shown. The check mark shows it to everyone else without
+    // relying on color, which forced-colors mode replaces.
+    const mark = document.createElement('span');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = '✓ ';
+    chip.append(mark, label);
     chip.addEventListener('click', () => {
       if (host.view !== view) {
         host.setView(view);
@@ -39,7 +44,7 @@ export const readArchiveFeature: ListFeatureFactory = (host) => {
       syncChips();
     });
     group.append(chip);
-    return { view, chip };
+    return { view, chip, mark };
   });
 
   // The shell's status line is not part of the seam, so the feature announces its own changes. A row that is archived
@@ -50,8 +55,10 @@ export const readArchiveFeature: ListFeatureFactory = (host) => {
   controls.append(group, status);
 
   function syncChips(): void {
-    for (const { view, chip } of chips) {
-      chip.setAttribute('aria-pressed', String(host.view === view));
+    for (const { view, chip, mark } of chips) {
+      const shown = host.view === view;
+      chip.setAttribute('aria-pressed', String(shown));
+      mark.hidden = !shown;
     }
   }
   syncChips();
