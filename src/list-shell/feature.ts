@@ -41,7 +41,10 @@ export interface ListFeature {
   readonly controls?: HTMLElement;
   /** Whether a link in the current view is shown. The shell shows a link only if every feature's `matches` agrees. */
   matches?(link: SavedLink): boolean;
-  /** True while `matches` can return false; the shell then explains an empty list as "no matches". */
+  /**
+   * True while `matches` can return false. The shell asks `matches` only while this returns true (or when it is
+   * absent), and then explains an empty list as "no matches".
+   */
   isFiltering?(): boolean;
   /** Called after each load with every link, Active and Archived, newest first. */
   onLinks?(links: readonly SavedLink[]): void;
