@@ -24,6 +24,12 @@
   overflow-wrap: anywhere;
 }
 
+/* Tag names have no length limit, so a long one wraps inside its chip instead of widening the page. */
+.tag-filter .chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 /* The visible mark is small, but the button stays a 44 px touch target. */
 .tag-remove {
   flex: none;
